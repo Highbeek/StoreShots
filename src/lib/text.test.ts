@@ -15,6 +15,23 @@ describe('wrapText', () => {
   it('keeps over-long words whole', () => {
     expect(wrapText(measure, 'supercalifragilistic', 10, 800, 20)).toEqual(['supercalifragilistic'])
   })
+  it('breaks Japanese and Chinese text, which has no spaces', () => {
+    // 10px font, 5px per char, 30px = 6 chars per line.
+    const lines = wrapText(measure, '毎日のお金をひと目で確認できます', 10, 800, 30)
+    expect(lines.length).toBeGreaterThan(1)
+    expect(lines.join('')).toBe('毎日のお金をひと目で確認できます')
+    for (const l of lines) expect(l.length).toBeLessThanOrEqual(6)
+    const zh = wrapText(measure, '所有账户一目了然', 10, 800, 20)
+    expect(zh.join('')).toBe('所有账户一目了然')
+    expect(zh.length).toBeGreaterThan(1)
+  })
+  it('never starts a line with closing punctuation', () => {
+    const lines = wrapText(measure, 'あいう。えお', 10, 800, 15)
+    for (const l of lines) expect(l[0]).not.toBe('。')
+  })
+  it('joins mixed Latin and Japanese without inventing spaces', () => {
+    expect(wrapText(measure, 'Ledgerlyで送金', 10, 800, 1000)).toEqual(['Ledgerlyで送金'])
+  })
 })
 
 describe('fitText', () => {

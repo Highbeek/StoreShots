@@ -1,7 +1,7 @@
 /**
  * Store screenshot sizes.
  *
- * Sources (checked 26 November 2026):
+ * Sources (checked 26 November 2026; Apple re-checked 30 November 2026 for the 6.3" requirement and iPhone Duo):
  * - Apple: "Screenshot specifications", App Store Connect Help
  *   https://developer.apple.com/help/app-store-connect/reference/app-information/screenshot-specifications
  * - Google: "Add preview assets to showcase your app", Play Console Help
@@ -10,6 +10,8 @@
  * All sizes are portrait (width < height). Both stores reject images with an
  * alpha channel, so every export is written as a 24-bit RGB PNG (see png.ts).
  */
+
+import type { CanvasKind } from './types'
 
 export type Store = 'apple' | 'google'
 
@@ -26,6 +28,10 @@ export interface StoreSize {
   folder: string
   /** Exported by default for a new project. */
   defaultOn: boolean
+  /** Screen shape; decides the device frame. Derived from the aspect ratio when absent. */
+  canvas?: CanvasKind
+  /** App Store Connect requires at least one screenshot at this slot. */
+  required?: boolean
 }
 
 export const APPLE_SOURCE =
@@ -54,14 +60,36 @@ export const STORE_SIZES: readonly StoreSize[] = [
     defaultOn: false,
   },
   {
+    id: 'apple-iphone-6.3',
+    store: 'apple',
+    label: 'iPhone 6.3"',
+    description: 'iPhone with Dynamic Island, medium display (e.g. 17, 17 Pro, 16, 15). The iPhone size App Store Connect requires',
+    width: 1206,
+    height: 2622,
+    folder: 'app-store/iphone-6.3in_1206x2622',
+    defaultOn: true,
+    required: true,
+  },
+  {
+    id: 'apple-iphone-6.3-1179',
+    store: 'apple',
+    label: 'iPhone 6.3" (alt)',
+    description: 'Also accepted for the 6.3" slot (15 Pro / 14 Pro native size)',
+    width: 1179,
+    height: 2556,
+    folder: 'app-store/iphone-6.3in_1179x2556',
+    defaultOn: false,
+    required: true,
+  },
+  {
     id: 'apple-iphone-6.5',
     store: 'apple',
     label: 'iPhone 6.5"',
-    description: 'iPhone with Face ID, large display (e.g. 14 Plus, 13 Pro Max, 11 Pro Max)',
+    description: 'iPhone with Face ID, large display (e.g. 14 Plus, 13 Pro Max). Only needed if you skip 6.9"',
     width: 1284,
     height: 2778,
     folder: 'app-store/iphone-6.5in_1284x2778',
-    defaultOn: true,
+    defaultOn: false,
   },
   {
     id: 'apple-iphone-6.5-1242',
@@ -74,6 +102,28 @@ export const STORE_SIZES: readonly StoreSize[] = [
     defaultOn: false,
   },
   {
+    id: 'apple-iphone-duo-outer',
+    store: 'apple',
+    label: 'iPhone Duo outer',
+    description: 'iPhone Duo outer (folded) display. Required from April 2027 for apps built with the iOS 27.1 SDK; adds a "made for iPhone Duo" badge',
+    width: 1398,
+    height: 2034,
+    folder: 'app-store/iphone-duo-outer_1398x2034',
+    defaultOn: false,
+    canvas: 'foldable',
+  },
+  {
+    id: 'apple-iphone-duo-inner',
+    store: 'apple',
+    label: 'iPhone Duo inner',
+    description: 'iPhone Duo inner (unfolded) display. A separate slot from the outer display',
+    width: 2007,
+    height: 2853,
+    folder: 'app-store/iphone-duo-inner_2007x2853',
+    defaultOn: false,
+    canvas: 'foldable',
+  },
+  {
     id: 'apple-ipad-13',
     store: 'apple',
     label: 'iPad 13"',
@@ -82,6 +132,7 @@ export const STORE_SIZES: readonly StoreSize[] = [
     height: 2752,
     folder: 'app-store/ipad-13in_2064x2752',
     defaultOn: true,
+    canvas: 'tablet',
   },
   {
     id: 'apple-ipad-13-2048',
@@ -92,6 +143,7 @@ export const STORE_SIZES: readonly StoreSize[] = [
     height: 2732,
     folder: 'app-store/ipad-13in_2048x2732',
     defaultOn: false,
+    canvas: 'tablet',
   },
   {
     id: 'google-phone',
@@ -122,6 +174,12 @@ export const APPLE_ACCEPTED: Record<string, ReadonlyArray<readonly [number, numb
     [1290, 2796],
     [1320, 2868],
   ],
+  'iphone-6.3': [
+    [1179, 2556],
+    [1206, 2622],
+  ],
+  'iphone-duo-outer': [[1398, 2034]],
+  'iphone-duo-inner': [[2007, 2853]],
   'iphone-6.5': [
     [1242, 2688],
     [1284, 2778],

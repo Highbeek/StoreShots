@@ -1,4 +1,4 @@
-import { newSlide, uid } from './project'
+import { defaultPanorama, newSlide, uid } from './project'
 import type { Project, Slide } from './types'
 import { DEFAULT_EXPORT_SIZE_IDS, STORE_SIZES } from './sizes'
 
@@ -271,8 +271,12 @@ export async function buildSampleProject(): Promise<{ project: Project; images: 
 
   const slides: Slide[] = [
     newSlide({
-      title: 'Every naira, at a glance',
+      title: 'Every naira, at a **glance**',
       subtitle: 'All your accounts in one calm, clear home screen',
+      translations: {
+        'fr-FR': { title: 'Chaque naira, en un **coup d’œil**', subtitle: 'Tous vos comptes sur un écran d’accueil clair et serein' },
+        'de-DE': { title: 'Jeder Naira auf einen **Blick**', subtitle: 'Alle Konten auf einem ruhigen, übersichtlichen Startbildschirm' },
+      },
       background: { kind: 'gradient', color: '#4f46e5', from: '#4338ca', to: '#c026d3', angle: 160, imageId: null, dim: 0.2 },
       frame: 'iphone',
       layout: 'caption-top',
@@ -281,6 +285,10 @@ export async function buildSampleProject(): Promise<{ project: Project; images: 
     newSlide({
       title: 'Send money in seconds',
       subtitle: 'Free, instant transfers to any bank',
+      translations: {
+        'fr-FR': { title: 'Envoyez de l’argent en quelques secondes', subtitle: 'Virements gratuits et instantanés vers toutes les banques' },
+        'de-DE': { title: 'Geld in Sekunden senden', subtitle: 'Kostenlose Sofortüberweisungen an jede Bank' },
+      },
       background: { kind: 'solid', color: '#0f172a', from: '#0f172a', to: '#1e293b', angle: 180, imageId: null, dim: 0.2 },
       frame: 'android',
       layout: 'tilted',
@@ -289,6 +297,10 @@ export async function buildSampleProject(): Promise<{ project: Project; images: 
     newSlide({
       title: 'Insights that make sense',
       subtitle: 'See where it goes, then decide where it should',
+      translations: {
+        'fr-FR': { title: 'Des analyses qui ont du sens', subtitle: 'Voyez où va votre argent, puis décidez où il doit aller' },
+        'de-DE': { title: 'Auswertungen, die Sinn ergeben', subtitle: 'Sehen Sie, wohin Ihr Geld fließt, und entscheiden Sie, wohin es soll' },
+      },
       background: { kind: 'gradient', color: '#0d9488', from: '#14b8a6', to: '#0f766e', angle: 200, imageId: null, dim: 0.2 },
       frame: 'iphone',
       frameStyle: 'light',
@@ -299,6 +311,10 @@ export async function buildSampleProject(): Promise<{ project: Project; images: 
     newSlide({
       title: 'Cards you control',
       subtitle: 'Freeze, unfreeze and set limits with one tap',
+      translations: {
+        'fr-FR': { title: 'Vos cartes, sous contrôle', subtitle: 'Bloquez, débloquez et fixez des plafonds en un geste' },
+        'de-DE': { title: 'Karten unter Ihrer Kontrolle', subtitle: 'Sperren, entsperren und Limits setzen mit einem Fingertipp' },
+      },
       background: { kind: 'image', color: '#1e1b4b', from: '#1e1b4b', to: '#0e7490', angle: 180, imageId: backdropId, dim: 0.15 },
       frame: 'android',
       layout: 'caption-bottom',
@@ -307,6 +323,10 @@ export async function buildSampleProject(): Promise<{ project: Project; images: 
     newSlide({
       title: 'Private by design',
       subtitle: 'Your data never leaves your phone',
+      translations: {
+        'fr-FR': { title: 'Confidentiel par conception', subtitle: 'Vos données ne quittent jamais votre téléphone' },
+        'de-DE': { title: 'Privatsphäre als Prinzip', subtitle: 'Ihre Daten verlassen nie Ihr Telefon' },
+      },
       textColor: '#451a03',
       background: { kind: 'gradient', color: '#fde68a', from: '#fef3c7', to: '#fcd34d', angle: 180, imageId: null, dim: 0.2 },
       frame: 'none',
@@ -322,6 +342,10 @@ export async function buildSampleProject(): Promise<{ project: Project; images: 
       slides,
       exportSizeIds: [...DEFAULT_EXPORT_SIZE_IDS],
       previewSizeId: STORE_SIZES[0].id,
+      locales: ['en-US', 'fr-FR', 'de-DE'],
+      activeLocale: 'en-US',
+      font: { id: 'plus-jakarta-sans', customId: null, customName: '' },
+      panorama: defaultPanorama(),
     },
     images,
   }

@@ -1,6 +1,9 @@
+import { CUSTOM_FONT_ID, DEFAULT_FONT_ID, isKnownFont, LEGACY_FONT_ID } from './fonts'
+import { DEFAULT_LOCALE, isKnownLocale } from './locales'
 import { DEFAULT_EXPORT_SIZE_IDS, STORE_SIZES } from './sizes'
-import type { Background, Project, Slide } from './types'
+import type { Background, FontChoice, Panorama, Project, Slide } from './types'
 
+/** Kept from the app's earlier name (Store Screenshot Framer) so existing saved projects still load. */
 export const STORAGE_KEY = 'store-screenshot-framer:project:v1'
 
 export const uid = () =>
@@ -18,18 +21,32 @@ export const defaultBackground = (): Background => ({
   dim: 0.2,
 })
 
+export const defaultPanorama = (): Panorama => ({
+  kind: 'gradient',
+  from: '#1e3a8a',
+  via: '#7c3aed',
+  to: '#db2777',
+  angle: 100,
+  imageId: null,
+  dim: 0.2,
+})
+
+export const DEFAULT_HIGHLIGHT = '#fde047'
+
 export function newSlide(partial: Partial<Slide> = {}): Slide {
   return {
     id: uid(),
     title: 'Your headline here',
     subtitle: '',
     textColor: '#ffffff',
+    highlightColor: DEFAULT_HIGHLIGHT,
     background: defaultBackground(),
     frame: 'iphone',
     frameStyle: 'dark',
     layout: 'caption-top',
     screenshotId: null,
     secondaryScreenshotId: null,
+    translations: {},
     ...partial,
   }
 }
@@ -41,6 +58,10 @@ export function emptyProject(): Project {
     slides: [],
     exportSizeIds: [...DEFAULT_EXPORT_SIZE_IDS],
     previewSizeId: STORE_SIZES[0].id,
+    locales: [DEFAULT_LOCALE],
+    activeLocale: DEFAULT_LOCALE,
+    font: { id: DEFAULT_FONT_ID, customId: null, customName: '' },
+    panorama: defaultPanorama(),
   }
 }
 
@@ -54,7 +75,12 @@ export function normalizeProject(raw: unknown): Project {
   if (!raw || typeof raw !== 'object') return base
   const r = raw as Record<string, unknown>
   const knownSizes = new Set(STORE_SIZES.map((s) => s.id))
-  const slides = Array.isArray(r.slides) ? r.slides.map(normalizeSlide) : []
+  const localeList = Array.isArray(r.locales)
+    ? r.locales.filter((c): c is string => isStr(c) && isKnownLocale(c))
+    : []
+  const locales = [...new Set(localeList)]
+  if (!locales.length) locales.push(DEFAULT_LOCALE)
+  const slides = Array.isArray(r.slides) ? r.slides.map((s) => normalizeSlide(s, locales)) : []
   const exportSizeIds = Array.isArray(r.exportSizeIds)
     ? r.exportSizeIds.filter((id): id is string => isStr(id) && knownSizes.has(id))
     : base.exportSizeIds
@@ -64,10 +90,14 @@ export function normalizeProject(raw: unknown): Project {
     slides,
     exportSizeIds,
     previewSizeId: isStr(r.previewSizeId) && knownSizes.has(r.previewSizeId) ? r.previewSizeId : base.previewSizeId,
+    locales,
+    activeLocale: isStr(r.activeLocale) && locales.includes(r.activeLocale) ? r.activeLocale : locales[0],
+    font: normalizeFont(r.font),
+    panorama: normalizePanorama(r.panorama),
   }
 }
 
-function normalizeSlide(raw: unknown): Slide {
+function normalizeSlide(raw: unknown, locales: string[]): Slide {
   const d = newSlide()
   if (!raw || typeof raw !== 'object') return d
   const r = raw as Record<string, unknown>
@@ -78,8 +108,9 @@ function normalizeSlide(raw: unknown): Slide {
     title: isStr(r.title) ? r.title : d.title,
     subtitle: isStr(r.subtitle) ? r.subtitle : '',
     textColor: isStr(r.textColor) ? r.textColor : d.textColor,
+    highlightColor: isStr(r.highlightColor) ? r.highlightColor : d.highlightColor,
     background: {
-      kind: oneOf(bg.kind, ['solid', 'gradient', 'image'] as const, db.kind),
+      kind: oneOf(bg.kind, ['solid', 'gradient', 'image', 'panorama'] as const, db.kind),
       color: isStr(bg.color) ? bg.color : db.color,
       from: isStr(bg.from) ? bg.from : db.from,
       to: isStr(bg.to) ? bg.to : db.to,
@@ -92,7 +123,47 @@ function normalizeSlide(raw: unknown): Slide {
     layout: oneOf(r.layout, ['caption-top', 'caption-bottom', 'tilted', 'two-devices'] as const, d.layout),
     screenshotId: isStr(r.screenshotId) ? r.screenshotId : null,
     secondaryScreenshotId: isStr(r.secondaryScreenshotId) ? r.secondaryScreenshotId : null,
+    translations: normalizeTranslations(r.translations, locales),
   }
+}
+
+function normalizePanorama(raw: unknown): Panorama {
+  const d = defaultPanorama()
+  if (!raw || typeof raw !== 'object') return d
+  const r = raw as Record<string, unknown>
+  return {
+    kind: oneOf(r.kind, ['gradient', 'image'] as const, d.kind),
+    from: isStr(r.from) ? r.from : d.from,
+    via: isStr(r.via) ? r.via : d.via,
+    to: isStr(r.to) ? r.to : d.to,
+    angle: typeof r.angle === 'number' ? r.angle : d.angle,
+    imageId: isStr(r.imageId) ? r.imageId : null,
+    dim: typeof r.dim === 'number' ? Math.min(0.8, Math.max(0, r.dim)) : d.dim,
+  }
+}
+
+/** Projects saved before fonts existed get the system font, so they look exactly as before. */
+function normalizeFont(raw: unknown): FontChoice {
+  const legacy: FontChoice = { id: LEGACY_FONT_ID, customId: null, customName: '' }
+  if (!raw || typeof raw !== 'object') return legacy
+  const { id, customId, customName } = raw as Record<string, unknown>
+  // An uploaded font is kept even while a bundled one is selected, so it can be picked again.
+  const upload = isStr(customId) ? { customId, customName: isStr(customName) ? customName : '' } : { customId: null, customName: '' }
+  if (!isStr(id) || !isKnownFont(id) || (id === CUSTOM_FONT_ID && !upload.customId)) return { ...legacy, ...upload }
+  return { id, ...upload }
+}
+
+/** Keeps translations for the project's non-main languages only. */
+function normalizeTranslations(raw: unknown, locales: string[]): Slide['translations'] {
+  const out: Slide['translations'] = {}
+  if (!raw || typeof raw !== 'object') return out
+  for (const code of locales.slice(1)) {
+    const t = (raw as Record<string, unknown>)[code]
+    if (!t || typeof t !== 'object') continue
+    const { title, subtitle } = t as Record<string, unknown>
+    out[code] = { title: isStr(title) ? title : '', subtitle: isStr(subtitle) ? subtitle : '' }
+  }
+  return out
 }
 
 export function loadProject(storage: Pick<Storage, 'getItem'> = localStorage): Project | null {
@@ -113,6 +184,13 @@ export function saveProject(project: Project, storage: Pick<Storage, 'setItem'> 
   }
 }
 
+/** Every stored blob a project needs: its images plus an uploaded font. Anything else can be deleted. */
+export function referencedBlobIds(project: Project): Set<string> {
+  const ids = referencedImageIds(project)
+  if (project.font.customId) ids.add(project.font.customId)
+  return ids
+}
+
 /** Every image id a project references. */
 export function referencedImageIds(project: Project): Set<string> {
   const ids = new Set<string>()
@@ -121,6 +199,7 @@ export function referencedImageIds(project: Project): Set<string> {
     if (s.secondaryScreenshotId) ids.add(s.secondaryScreenshotId)
     if (s.background.imageId) ids.add(s.background.imageId)
   }
+  if (project.panorama.imageId) ids.add(project.panorama.imageId)
   return ids
 }
 

@@ -1,4 +1,4 @@
-import type { DrawnFrame, FrameKind, LayoutKind, Rect } from './types'
+import type { CanvasKind, DrawnFrame, FrameKind, LayoutKind, Rect } from './types'
 
 /**
  * Layout maths. Everything is expressed in output pixels of the target size,
@@ -10,6 +10,7 @@ export const FRAME_ASPECT: Record<DrawnFrame, number> = {
   iphone: 0.49,
   android: 0.47,
   tablet: 0.77,
+  foldable: 0.715,
   none: 0.462,
 }
 
@@ -20,9 +21,15 @@ export function isTabletCanvas(width: number, height: number): boolean {
   return width / height > TABLET_CANVAS_ASPECT
 }
 
-export function resolveFrame(frame: FrameKind, width: number, height: number): DrawnFrame {
+/** The screen shape for a canvas: given explicitly by the size table, otherwise from its aspect ratio. */
+export function canvasKind(width: number, height: number, kind?: CanvasKind): CanvasKind {
+  return kind ?? (isTabletCanvas(width, height) ? 'tablet' : 'phone')
+}
+
+export function resolveFrame(frame: FrameKind, width: number, height: number, kind?: CanvasKind): DrawnFrame {
   if (frame === 'none') return 'none'
-  return isTabletCanvas(width, height) ? 'tablet' : frame
+  const c = canvasKind(width, height, kind)
+  return c === 'phone' ? frame : c
 }
 
 /**
@@ -88,8 +95,9 @@ export function computeLayout(
   height: number,
   layout: LayoutKind,
   frameKind: FrameKind,
+  kind?: CanvasKind,
 ): SlideLayout {
-  const frame = resolveFrame(frameKind, width, height)
+  const frame = resolveFrame(frameKind, width, height, kind)
   const aspect = FRAME_ASPECT[frame]
   const unit = baseUnit(width, height)
   const padX = width * 0.07
@@ -220,6 +228,24 @@ export function frameGeometry(frame: DrawnFrame, w: number, h: number): FrameGeo
         buttons: [
           { x: w, y: h * 0.18, w: bw, h: h * 0.08 }, // power
           { x: w, y: h * 0.3, w: bw, h: h * 0.14 }, // volume rocker
+        ],
+      }
+    }
+    case 'foldable': {
+      // Generic wide foldable: thin bezel, softer corners than a tablet, pill camera.
+      const bezel = w * 0.026
+      const outerRadius = w * 0.085
+      const pillW = w * 0.16
+      const pillH = w * 0.05
+      const bw = w * 0.01
+      return {
+        outerRadius,
+        screen: { x: bezel, y: bezel, w: w - bezel * 2, h: h - bezel * 2 },
+        screenRadius: outerRadius - bezel * 0.8,
+        camera: { kind: 'pill', x: (w - pillW) / 2, y: bezel + w * 0.022, w: pillW, h: pillH },
+        buttons: [
+          { x: w, y: h * 0.2, w: bw, h: h * 0.1 }, // side
+          { x: -bw, y: h * 0.2, w: bw, h: h * 0.07 }, // volume
         ],
       }
     }

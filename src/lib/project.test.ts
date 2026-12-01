@@ -60,6 +60,23 @@ describe('persistence', () => {
   })
 })
 
+describe('highlights and panorama data', () => {
+  it('gives old slides a highlight colour and old projects a default panorama', () => {
+    const p = normalizeProject({ slides: [{ title: 'x' }] })
+    expect(p.slides[0].highlightColor).toMatch(/^#/)
+    expect(p.panorama.kind).toBe('gradient')
+  })
+  it('accepts panorama backgrounds and keeps the panorama image', () => {
+    const p = normalizeProject({
+      panorama: { kind: 'image', imageId: 'wide', dim: 9 },
+      slides: [{ background: { kind: 'panorama' } }],
+    })
+    expect(p.slides[0].background.kind).toBe('panorama')
+    expect(p.panorama).toMatchObject({ kind: 'image', imageId: 'wide', dim: 0.8 })
+    expect(referencedImageIds(p).has('wide')).toBe(true)
+  })
+})
+
 describe('helpers', () => {
   it('collects every referenced image id', () => {
     const p = {

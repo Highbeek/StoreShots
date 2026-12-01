@@ -1,13 +1,30 @@
-import { useId, useRef, type DragEvent, type ReactNode } from 'react'
-import { FRAME_LABELS, LAYOUT_LABELS, type Background, type FrameKind, type LayoutKind, type Slide } from '../lib/types'
+import { useId, useRef, type DragEvent, type KeyboardEvent, type ReactNode } from 'react'
+import { toggleMarks } from '../lib/highlight'
+import { CUSTOM_FONT_ID, FONT_FILE_ACCEPT, FONTS, resolveFont, stackFor } from '../lib/fonts'
+import { captionFor, isRtl, localeLabel, setCaptionField } from '../lib/locales'
+import { FRAME_LABELS, LAYOUT_LABELS, type Background, type FontChoice,
+  type Panorama, type FrameKind, type LayoutKind, type Slide } from '../lib/types'
 
-export type ImageSlot = 'screenshot' | 'secondary' | 'background'
+export type ImageSlot = 'screenshot' | 'secondary' | 'background' | 'panorama'
 export type ApplyField = 'background' | 'frame' | 'layout' | 'textColor'
 
 interface Props {
   slide: Slide
   index: number
+  /** Language whose caption is being edited. */
+  locale: string
+  /** Main language (project.locales[0]). */
+  primary: string
   thumbs: Map<string, string>
+  /** Project-wide caption font. */
+  font: FontChoice
+  onFont: (id: string) => void
+  onFontFile: (file: File) => void
+  /** Project-wide panorama background. */
+  panorama: Panorama
+  onPanorama: (patch: Partial<Panorama>) => void
+  /** Switches every slide's background to the panorama. */
+  onPanoramaAll: () => void
   onChange: (patch: Partial<Slide>) => void
   onImage: (slot: ImageSlot, file: File) => void
   onApplyToAll: (field: ApplyField) => void
@@ -79,7 +96,159 @@ function ApplyAll({ onClick, what }: { onClick: () => void; what: string }) {
   )
 }
 
-export function Inspector({ slide, index, thumbs, onChange, onImage, onApplyToAll }: Props) {
+function FontPicker({ font, onFont, onFontFile }: Pick<Props, 'font' | 'onFont' | 'onFontFile'>) {
+  const input = useRef<HTMLInputElement>(null)
+  const custom = font.customId ? resolveFont({ ...font, id: CUSTOM_FONT_ID }) : null
+  const options = [...FONTS, ...(custom ? [custom] : [])]
+  return (
+    <>
+      <div className="font-grid" role="radiogroup" aria-label="Caption font">
+        {options.map((f) => (
+          <label key={f.id} className={font.id === f.id ? 'on' : ''}>
+            <input type="radio" name="caption-font" checked={font.id === f.id} onChange={() => onFont(f.id)} />
+            <span className="font-sample" style={{ fontFamily: stackFor(f), fontWeight: f.titleWeight }} aria-hidden>
+              Aa
+            </span>
+            <span className="font-name">{f.label}</span>
+          </label>
+        ))}
+      </div>
+      <div className="row">
+        <button type="button" onClick={() => input.current?.click()}>
+          {custom ? 'Replace your font…' : 'Upload your font…'}
+        </button>
+      </div>
+      <p className="hint">
+        Used on every slide. Upload a .ttf, .otf, .woff or .woff2 (your brand font); it stays in this browser. Characters a
+        font doesn't have, like Japanese or Arabic, use the system font.
+      </p>
+      <input
+        ref={input}
+        type="file"
+        accept={FONT_FILE_ACCEPT}
+        hidden
+        onChange={(e) => {
+          const f = e.target.files?.[0]
+          if (f) onFontFile(f)
+          e.target.value = ''
+        }}
+      />
+    </>
+  )
+}
+
+function PanoramaControls({
+  panorama: p,
+  thumb,
+  onPanorama,
+  onImage,
+  onAll,
+}: {
+  panorama: Panorama
+  thumb?: string
+  onPanorama: (patch: Partial<Panorama>) => void
+  onImage: (f: File) => void
+  onAll: () => void
+}) {
+  return (
+    <>
+      <p className="hint">
+        One background that flows across every slide set to Panorama, as if they stood side by side. Changes here affect
+        all of them.
+      </p>
+      <div className="segmented small" role="radiogroup" aria-label="Panorama type">
+        {(['gradient', 'image'] as const).map((k) => (
+          <label key={k} className={p.kind === k ? 'on' : ''}>
+            <input type="radio" name="panorama-kind" checked={p.kind === k} onChange={() => onPanorama({ kind: k })} />
+            {k === 'gradient' ? 'Gradient' : 'Wide image'}
+          </label>
+        ))}
+      </div>
+      {p.kind === 'gradient' ? (
+        <>
+          <div className="row">
+            <Field label="Left">
+              {(id) => <input id={id} type="color" value={p.from} onChange={(e) => onPanorama({ from: e.target.value })} />}
+            </Field>
+            <Field label="Middle">
+              {(id) => <input id={id} type="color" value={p.via} onChange={(e) => onPanorama({ via: e.target.value })} />}
+            </Field>
+            <Field label="Right">
+              {(id) => <input id={id} type="color" value={p.to} onChange={(e) => onPanorama({ to: e.target.value })} />}
+            </Field>
+          </div>
+          <Field label={`Angle: ${p.angle}°`}>
+            {(id) => (
+              <input
+                id={id}
+                type="range"
+                min={0}
+                max={360}
+                step={5}
+                value={p.angle}
+                onChange={(e) => onPanorama({ angle: Number(e.target.value) })}
+              />
+            )}
+          </Field>
+        </>
+      ) : (
+        <>
+          <ImagePicker label="Panorama image" thumb={thumb} onFile={onImage} onClear={() => onPanorama({ imageId: null })} />
+          <p className="hint">Use a wide image: about as wide as all your slides together (e.g. 6600 × 2868 for 5 slides).</p>
+          <Field label={`Darken: ${Math.round(p.dim * 100)}%`}>
+            {(id) => (
+              <input
+                id={id}
+                type="range"
+                min={0}
+                max={0.8}
+                step={0.05}
+                value={p.dim}
+                onChange={(e) => onPanorama({ dim: Number(e.target.value) })}
+              />
+            )}
+          </Field>
+        </>
+      )}
+      <button type="button" className="link" onClick={onAll}>
+        Use the panorama on all slides
+      </button>
+    </>
+  )
+}
+
+export function Inspector({
+  slide,
+  index,
+  locale,
+  primary,
+  thumbs,
+  font,
+  onFont,
+  onFontFile,
+  panorama,
+  onPanorama,
+  onPanoramaAll,
+  onChange,
+  onImage,
+  onApplyToAll,
+}: Props) {
+  const translating = locale !== primary
+  const own = translating ? (slide.translations[locale] ?? { title: '', subtitle: '' }) : slide
+  const main = captionFor(slide, primary, primary)
+  const dir = isRtl(locale) ? 'rtl' : undefined
+  const setText = (field: 'title' | 'subtitle', value: string) =>
+    onChange(setCaptionField(slide, locale, primary, field, value))
+  // ⌘B / Ctrl+B wraps the selected words in ** to highlight them (or unwraps them).
+  const onCaptionKey = (field: 'title' | 'subtitle') => (e: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (!(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== 'b') return
+    e.preventDefault()
+    const el = e.currentTarget
+    const next = toggleMarks(el.value, el.selectionStart, el.selectionEnd)
+    if (next.value === el.value) return
+    setText(field, next.value)
+    requestAnimationFrame(() => el.setSelectionRange(next.start, next.end))
+  }
   const bg = slide.background
   const setBg = (patch: Partial<Background>) => onChange({ background: { ...bg, ...patch } })
   const thumb = (id: string | null) => (id ? thumbs.get(id) : undefined)
@@ -105,25 +274,65 @@ export function Inspector({ slide, index, thumbs, onChange, onImage, onApplyToAl
       </section>
 
       <section>
-        <h3>Caption</h3>
-        <Field label="Title" hint="Press Enter for a manual line break.">
+        <h3>Caption{translating && ` · ${localeLabel(locale)}`}</h3>
+        <Field
+          label="Title"
+          hint={
+            translating
+              ? `Left empty, the ${localeLabel(primary)} title is used. Enter adds a line break; **word** or ⌘B highlights.`
+              : 'Enter adds a line break. Wrap words in **double asterisks** (or select them and press ⌘B) to highlight them.'
+          }
+        >
           {(id) => (
-            <textarea id={id} rows={2} value={slide.title} onChange={(e) => onChange({ title: e.target.value })} />
+            <textarea
+              id={id}
+              rows={2}
+              lang={locale}
+              dir={dir}
+              value={own.title}
+              placeholder={translating ? main.title : undefined}
+              onChange={(e) => setText('title', e.target.value)}
+              onKeyDown={onCaptionKey('title')}
+            />
           )}
         </Field>
         <Field label="Subtitle (optional)">
           {(id) => (
-            <textarea id={id} rows={2} value={slide.subtitle} onChange={(e) => onChange({ subtitle: e.target.value })} />
+            <textarea
+              id={id}
+              rows={2}
+              lang={locale}
+              dir={dir}
+              value={own.subtitle}
+              placeholder={translating ? main.subtitle : undefined}
+              onChange={(e) => setText('subtitle', e.target.value)}
+              onKeyDown={onCaptionKey('subtitle')}
+            />
           )}
         </Field>
-        <Field label="Text colour">
-          {(id) => (
-            <div className="row">
+        <div className="row">
+          <Field label="Text colour">
+            {(id) => (
               <input id={id} type="color" value={slide.textColor} onChange={(e) => onChange({ textColor: e.target.value })} />
-              <ApplyAll what="text colour" onClick={() => onApplyToAll('textColor')} />
-            </div>
-          )}
-        </Field>
+            )}
+          </Field>
+          <Field label="Highlight">
+            {(id) => (
+              <input
+                id={id}
+                type="color"
+                value={slide.highlightColor}
+                onChange={(e) => onChange({ highlightColor: e.target.value })}
+              />
+            )}
+          </Field>
+          <ApplyAll what="text colours" onClick={() => onApplyToAll('textColor')} />
+        </div>
+      </section>
+
+      <section>
+        <h3>Font</h3>
+        <FontPicker font={font} onFont={onFont} onFontFile={onFontFile} />
       </section>
 
       <section>
@@ -169,14 +378,14 @@ export function Inspector({ slide, index, thumbs, onChange, onImage, onApplyToAl
             ))}
           </div>
         )}
-        <p className="hint">On iPad sizes, phone frames are drawn as a generic tablet.</p>
+        <p className="hint">On iPad sizes, phone frames are drawn as a generic tablet; on iPhone Duo sizes, as a generic foldable.</p>
         <ApplyAll what="frame" onClick={() => onApplyToAll('frame')} />
       </section>
 
       <section>
         <h3>Background</h3>
         <div className="segmented" role="radiogroup" aria-label="Background type">
-          {(['solid', 'gradient', 'image'] as const).map((k) => (
+          {(['solid', 'gradient', 'image', 'panorama'] as const).map((k) => (
             <label key={k} className={bg.kind === k ? 'on' : ''}>
               <input type="radio" name={`bg-${slide.id}`} checked={bg.kind === k} onChange={() => setBg({ kind: k })} />
               {k[0].toUpperCase() + k.slice(1)}
@@ -247,7 +456,16 @@ export function Inspector({ slide, index, thumbs, onChange, onImage, onApplyToAl
             </Field>
           </>
         )}
-        <ApplyAll what="background" onClick={() => onApplyToAll('background')} />
+        {bg.kind === 'panorama' && (
+          <PanoramaControls
+            panorama={panorama}
+            thumb={thumb(panorama.imageId)}
+            onPanorama={onPanorama}
+            onImage={(f) => onImage('panorama', f)}
+            onAll={onPanoramaAll}
+          />
+        )}
+        {bg.kind !== 'panorama' && <ApplyAll what="background" onClick={() => onApplyToAll('background')} />}
       </section>
     </aside>
   )

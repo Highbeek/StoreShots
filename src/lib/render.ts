@@ -1,9 +1,11 @@
 import { computeLayout, coverCrop, frameGeometry, gradientLine, type DevicePlacement } from './layout'
-import { layoutCaption, SUBTITLE_WEIGHT, TITLE_WEIGHT, type Measure } from './text'
-import type { DrawnFrame, FrameStyle, Slide } from './types'
+import { lineRuns, parseMarks, type Run } from './highlight'
+import { FALLBACK_STACK, SYSTEM_TEXT_STYLE, type TextStyle } from './fonts'
+import { layoutCaption, type Measure } from './text'
+import type { CanvasKind, DrawnFrame, FrameStyle, Panorama, Slide } from './types'
 
-export const FONT_STACK =
-  '"Inter", -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif'
+/** Used for the "Drop a screenshot" placeholder. */
+const UI_STACK = FALLBACK_STACK
 
 type Ctx = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D
 export type ImageSource = HTMLImageElement | ImageBitmap
@@ -12,7 +14,7 @@ export interface ImageLookup {
   get(id: string): ImageSource | undefined
 }
 
-const font = (size: number, weight: number) => `${weight} ${size}px ${FONT_STACK}`
+const font = (size: number, weight: number, stack = UI_STACK) => `${weight} ${size}px ${stack}`
 
 function roundRect(ctx: Ctx, x: number, y: number, w: number, h: number, r: number) {
   const rr = Math.max(0, Math.min(r, w / 2, h / 2))
@@ -36,11 +38,49 @@ function drawCover(ctx: Ctx, img: ImageSource, x: number, y: number, w: number, 
   ctx.drawImage(img, crop.x, crop.y, crop.w, crop.h, x, y, w, h)
 }
 
-function drawBackground(ctx: Ctx, slide: Slide, W: number, H: number, images: ImageLookup) {
-  const bg = slide.background
-  ctx.fillStyle = bg.color
+export interface PanoramaSlice {
+  panorama: Panorama
+  /** This slide's position in the strip (0-based) and the number of slides in it. */
+  index: number
+  count: number
+}
+
+/** Draws slice `index` of a panorama `count` slides wide, as if the slides stood side by side. */
+function drawPanorama(ctx: Ctx, slice: PanoramaSlice, W: number, H: number, images: ImageLookup) {
+  const { panorama: p, index, count } = slice
+  const n = Math.max(1, count)
+  const stripW = W * n
+  if (p.kind === 'image') {
+    const img = p.imageId ? images.get(p.imageId) : undefined
+    if (!img) return
+    const { w: sw, h: sh } = imgSize(img)
+    if (!sw || !sh) return
+    const crop = coverCrop(sw, sh, stripW, H, false)
+    const sliceW = crop.w / n
+    ctx.drawImage(img, crop.x + sliceW * index, crop.y, sliceW, crop.h, 0, 0, W, H)
+    if (p.dim > 0) {
+      ctx.fillStyle = `rgba(0,0,0,${Math.min(0.8, p.dim)})`
+      ctx.fillRect(0, 0, W, H)
+    }
+    return
+  }
+  const g = gradientLine(p.angle, stripW, H)
+  const offset = W * index
+  const grad = ctx.createLinearGradient(g.x0 - offset, g.y0, g.x1 - offset, g.y1)
+  grad.addColorStop(0, p.from)
+  grad.addColorStop(0.5, p.via)
+  grad.addColorStop(1, p.to)
+  ctx.fillStyle = grad
   ctx.fillRect(0, 0, W, H)
-  if (bg.kind === 'gradient') {
+}
+
+function drawBackground(ctx: Ctx, slide: Slide, W: number, H: number, images: ImageLookup, pano?: PanoramaSlice) {
+  const bg = slide.background
+  ctx.fillStyle = bg.kind === 'panorama' && pano ? pano.panorama.from : bg.color
+  ctx.fillRect(0, 0, W, H)
+  if (bg.kind === 'panorama') {
+    if (pano) drawPanorama(ctx, pano, W, H, images)
+  } else if (bg.kind === 'gradient') {
     const g = gradientLine(bg.angle, W, H)
     const grad = ctx.createLinearGradient(g.x0, g.y0, g.x1, g.y1)
     grad.addColorStop(0, bg.from)
@@ -139,42 +179,84 @@ function drawDevice(
   ctx.restore()
 }
 
-export function canvasMeasure(ctx: Ctx): Measure {
+export function canvasMeasure(ctx: Ctx, stack = SYSTEM_TEXT_STYLE.stack): Measure {
   return (text, size, weight) => {
-    ctx.font = font(size, weight)
+    ctx.font = font(size, weight, stack)
     return ctx.measureText(text).width
   }
 }
 
+export interface RenderOptions {
+  /** Lay caption text out right to left (Arabic, Hebrew). */
+  rtl?: boolean
+  /** Caption font and weights. Defaults to the system font. */
+  text?: TextStyle
+  /** Screen shape of the target size (see StoreSize.canvas). */
+  canvas?: CanvasKind
+  /** Needed when the slide's background is 'panorama'. */
+  panorama?: PanoramaSlice
+}
+
+/** Draws one centred line, switching colour between runs. */
+function drawRuns(ctx: Ctx, runs: Run[], cx: number, y: number, rtl: boolean, color: string, highlight: string) {
+  if (runs.length <= 1) {
+    ctx.fillStyle = runs[0]?.highlight ? highlight : color
+    ctx.textAlign = 'center'
+    ctx.fillText(runs.map((r) => r.text).join(''), cx, y)
+    return
+  }
+  const total = ctx.measureText(runs.map((r) => r.text).join('')).width
+  // Runs are in reading order: left to right, or right to left for Arabic and Hebrew.
+  let x = rtl ? cx + total / 2 : cx - total / 2
+  ctx.textAlign = rtl ? 'right' : 'left'
+  for (const run of runs) {
+    ctx.fillStyle = run.highlight ? highlight : color
+    ctx.fillText(run.text, x, y)
+    const w = ctx.measureText(run.text).width
+    x += rtl ? -w : w
+  }
+}
+
 /** Draws a slide at W × H output pixels. The context may be pre-scaled for previews. */
-export function renderSlide(ctx: Ctx, slide: Slide, W: number, H: number, images: ImageLookup) {
+export function renderSlide(ctx: Ctx, slide: Slide, W: number, H: number, images: ImageLookup, opts: RenderOptions = {}) {
   ctx.save()
   ctx.textAlign = 'left'
-  drawBackground(ctx, slide, W, H, images)
+  ctx.direction = 'ltr'
+  drawBackground(ctx, slide, W, H, images, opts.panorama)
 
-  const layout = computeLayout(W, H, slide.layout, slide.frame)
+  const layout = computeLayout(W, H, slide.layout, slide.frame, opts.canvas)
   for (const d of layout.devices) {
     const id = d.screen === 1 ? (slide.secondaryScreenshotId ?? slide.screenshotId) : slide.screenshotId
     drawDevice(ctx, d, layout.frame, slide.frameStyle, id ? images.get(id) : undefined)
   }
 
-  const cap = layoutCaption(canvasMeasure(ctx), slide.title, slide.subtitle, layout.caption, layout.unit, layout.captionAlign)
-  ctx.fillStyle = slide.textColor
-  ctx.textAlign = 'center'
+  const style = opts.text ?? SYSTEM_TEXT_STYLE
+  const weights = { title: style.titleWeight, subtitle: style.subtitleWeight }
+  const title = parseMarks(slide.title)
+  const subtitle = parseMarks(slide.subtitle)
+  const cap = layoutCaption(
+    canvasMeasure(ctx, style.stack),
+    title.text,
+    subtitle.text,
+    layout.caption,
+    layout.unit,
+    layout.captionAlign,
+    weights,
+  )
+  const rtl = opts.rtl === true
+  ctx.direction = rtl ? 'rtl' : 'ltr'
   ctx.textBaseline = 'top'
   const cx = layout.caption.x + layout.caption.w / 2
-  ctx.font = font(cap.title.fontSize, TITLE_WEIGHT)
-  cap.title.lines.forEach((line, i) => {
-    ctx.fillText(line, cx, cap.title.y + i * cap.title.lineHeight + (cap.title.lineHeight - cap.title.fontSize) / 2)
-  })
+  const draw = (block: typeof cap.title, marked: typeof title) => {
+    lineRuns(block.lines, marked).forEach((runs, i) => {
+      const y = block.y + i * block.lineHeight + (block.lineHeight - block.fontSize) / 2
+      drawRuns(ctx, runs, cx, y, rtl, slide.textColor, slide.highlightColor)
+    })
+  }
+  ctx.font = font(cap.title.fontSize, weights.title, style.stack)
+  draw(cap.title, title)
   ctx.globalAlpha = 0.85
-  ctx.font = font(cap.subtitle.fontSize, SUBTITLE_WEIGHT)
-  cap.subtitle.lines.forEach((line, i) => {
-    ctx.fillText(
-      line,
-      cx,
-      cap.subtitle.y + i * cap.subtitle.lineHeight + (cap.subtitle.lineHeight - cap.subtitle.fontSize) / 2,
-    )
-  })
+  ctx.font = font(cap.subtitle.fontSize, weights.subtitle, style.stack)
+  draw(cap.subtitle, subtitle)
   ctx.restore()
 }

@@ -37,6 +37,14 @@ describe('resolveFrame', () => {
     expect(resolveFrame('android', 1080, 1920)).toBe('android')
     expect(resolveFrame('none', 2064, 2752)).toBe('none')
   })
+
+  it('uses the foldable frame on iPhone Duo sizes, whatever phone frame is picked', () => {
+    expect(resolveFrame('iphone', 1398, 2034, 'foldable')).toBe('foldable')
+    expect(resolveFrame('android', 2007, 2853, 'foldable')).toBe('foldable')
+    expect(resolveFrame('none', 2007, 2853, 'foldable')).toBe('none')
+    // Without the size table's hint, the same aspect would read as a tablet.
+    expect(resolveFrame('iphone', 1398, 2034)).toBe('tablet')
+  })
 })
 
 describe('baseUnit', () => {
@@ -51,7 +59,7 @@ describe('computeLayout', () => {
     for (const layout of LAYOUTS) {
       for (const frame of FRAMES) {
         const name = `${size.id} / ${layout} / ${frame}`
-        const L = computeLayout(size.width, size.height, layout, frame)
+        const L = computeLayout(size.width, size.height, layout, frame, size.canvas)
 
         it(`${name}: devices keep the frame aspect ratio`, () => {
           for (const d of L.devices) expect(d.w / d.h).toBeCloseTo(FRAME_ASPECT[L.frame], 6)
@@ -124,7 +132,7 @@ describe('computeLayout', () => {
 })
 
 describe('frameGeometry', () => {
-  const frames: DrawnFrame[] = ['iphone', 'android', 'tablet', 'none']
+  const frames: DrawnFrame[] = ['iphone', 'android', 'tablet', 'foldable', 'none']
   for (const f of frames) {
     it(`${f}: screen sits inside the body and the camera inside the screen area`, () => {
       const w = 600
